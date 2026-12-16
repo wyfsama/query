@@ -1040,4 +1040,45 @@ describe('createPersister', () => {
       await expect(storage.entries()).resolves.toHaveLength(0)
     })
   })
+
+  it('does not persist an optimistic update made before the save timer runs', async () => {
+    const client = new QueryClient()
+    const storage = getFreshStorage()
+    const persister = experimental_createQueryPersister({ storage })
+    const queryKey = ['posts']
+
+    await client.query({
+      queryKey,
+      queryFn: () => 42,
+      persister: persister.persisterFn,
+    })
+    client.setQueryData(queryKey, 99)
+    await vi.advanceTimersByTimeAsync(0)
+
+    await expect(persister.retrieveQuery(hashKey(queryKey))).resolves.toBe(42)
+  })
+
+  it('does not refetch a query removed after it was restored', async () => {
+    const client = new QueryClient()
+    const persister = experimental_createQueryPersister({
+      storage: getFreshStorage(),
+      refetchOnRestore: 'always',
+    })
+    const queryKey = ['posts']
+
+    client.setQueryData(queryKey, 42)
+    await persister.persistQueryByKey(queryKey, client)
+    client.clear()
+
+    const queryFn = vi.fn<() => number>(() => 99)
+    await client.query({
+      queryKey,
+      queryFn,
+      persister: persister.persisterFn,
+    })
+    client.removeQueries({ queryKey })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(queryFn).not.toHaveBeenCalled()
+  })
 })
