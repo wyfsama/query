@@ -145,9 +145,13 @@ export function useMutation<
   async function* run(
     variables: TVariables,
   ): AsyncGenerator<unknown, TData, unknown> {
-    const opts = untrack(options)
+    const c = untrack(client)
+    // Merge client defaults before the hook re-runs callbacks itself.
+    // build() would merge them too, but the callbacks are stripped there
+    // as explicit undefined, so defaults never reach the calls below.
+    const opts = c.defaultMutationOptions(untrack(options))
     const callbackContext: MutationFunctionContext = {
-      client: untrack(client),
+      client: c,
       meta: opts.meta,
       mutationKey: opts.mutationKey,
     }
@@ -157,7 +161,6 @@ export function useMutation<
     if (!isServer) setFlight({ variables })
     opts.onMutate?.(variables, callbackContext)
 
-    const c = untrack(client)
     const mutation = c.getMutationCache().build(c, {
       ...opts,
       // Options-level callbacks re-run below, inside the transaction —

@@ -1499,4 +1499,100 @@ describe('useMutation', () => {
     await vi.advanceTimersByTimeAsync(10)
     expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
   })
+
+  it('runs mutation callbacks that come from setMutationDefaults', async () => {
+    const key = createKey()
+    const seen: Array<string> = []
+
+    queryClient.setMutationDefaults(key, {
+      mutationFn: (text: string) => sleep(10).then(() => text),
+      onMutate: () => {
+        seen.push('default-onMutate')
+      },
+      onSuccess: () => {
+        seen.push('default-onSuccess')
+      },
+      onSettled: () => {
+        seen.push('default-onSettled')
+      },
+    })
+
+    function Page() {
+      const mutation = useMutation<string, unknown, string>(() => ({
+        mutationKey: key,
+      }))
+      return <button onClick={() => mutation.mutate('todo')}>mutate</button>
+    }
+
+    const rendered = renderWithClient(queryClient, () => <Page />)
+    fireEvent.click(rendered.getByRole('button', { name: /mutate/i }))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(seen).toStrictEqual([
+      'default-onMutate',
+      'default-onSuccess',
+      'default-onSettled',
+    ])
+  })
+
+  it('lets a hook callback replace the same callback from mutation defaults', async () => {
+    const key = createKey()
+    const seen: Array<string> = []
+
+    queryClient.setMutationDefaults(key, {
+      mutationFn: (text: string) => sleep(10).then(() => text),
+      onSuccess: () => {
+        seen.push('default-onSuccess')
+      },
+      onSettled: () => {
+        seen.push('default-onSettled')
+      },
+    })
+
+    function Page() {
+      const mutation = useMutation<string, unknown, string>(() => ({
+        mutationKey: key,
+        onSuccess: () => {
+          seen.push('hook-onSuccess')
+        },
+      }))
+      return <button onClick={() => mutation.mutate('todo')}>mutate</button>
+    }
+
+    const rendered = renderWithClient(queryClient, () => <Page />)
+    fireEvent.click(rendered.getByRole('button', { name: /mutate/i }))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(seen).toStrictEqual(['hook-onSuccess', 'default-onSettled'])
+  })
+
+  it('runs mutation callbacks from defaultOptions.mutations', async () => {
+    const seen: Array<string> = []
+    const client = new QueryClient({
+      defaultOptions: {
+        mutations: {
+          onError: () => {
+            seen.push('client-onError')
+          },
+          onSettled: () => {
+            seen.push('client-onSettled')
+          },
+        },
+      },
+    })
+
+    function Page() {
+      const mutation = useMutation<string, Error, string>(() => ({
+        mutationFn: () =>
+          sleep(10).then(() => {
+            throw new Error('oops')
+          }),
+      }))
+      return <button onClick={() => mutation.mutate('todo')}>mutate</button>
+    }
+
+    const rendered = renderWithClient(client, () => <Page />)
+    fireEvent.click(rendered.getByRole('button', { name: /mutate/i }))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(seen).toStrictEqual(['client-onError', 'client-onSettled'])
+    client.clear()
+  })
 })
